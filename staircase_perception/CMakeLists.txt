@@ -20,6 +20,7 @@ find_package(sensor_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(visualization_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
+find_package(pcl_conversions REQUIRED)
 find_package(pcl_ros REQUIRED)
 find_package(staircase_msgs REQUIRED)
 
@@ -113,6 +114,27 @@ target_link_libraries(simple_clutter_segmentation_node
   Eigen3::Eigen 
 )
 
+# Executable for staircase cloud fusion node
+add_executable(staircase_cloud_fusion_node "src/ros2/staircase_cloud_fusion_node.cpp")
+
+target_include_directories(staircase_cloud_fusion_node PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  ${EIGEN3_INCLUDE_DIRS}
+)
+
+ament_target_dependencies(staircase_cloud_fusion_node
+  rclcpp
+  sensor_msgs
+  geometry_msgs
+  tf2
+  tf2_ros
+  tf2_eigen
+)
+
+target_link_libraries(staircase_cloud_fusion_node
+  Eigen3::Eigen
+)
+
 # Executable for staircase_client_node
 add_executable(staircase_client_node "src/ros2/staircase_client_node.cpp" ${client_pipeline_src})
 
@@ -173,6 +195,7 @@ install(TARGETS
   staircase_estimation_robot_node
   staircase_client_node
   simple_clutter_segmentation_node
+  staircase_cloud_fusion_node
   staircase_standalone_detection_node
   DESTINATION lib/${PROJECT_NAME}
 )

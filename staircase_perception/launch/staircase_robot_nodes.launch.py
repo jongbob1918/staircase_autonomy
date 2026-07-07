@@ -22,7 +22,7 @@ def generate_launch_description():
     # === 1. Declare Launch Arguments ===
     declare_namespace_arg = DeclareLaunchArgument(
         'robot_namespace',
-        default_value="robot",
+        default_value="",
         description='Namespace to prefix robot sensor data topics'
     )
     
@@ -44,7 +44,32 @@ def generate_launch_description():
         description='Use simulation clock source'
     )
 
+    declare_launch_cloud_fusion_arg = DeclareLaunchArgument(
+        'launch_cloud_fusion',
+        default_value='true',
+        description='Fuse corrected Livox cloud and camera0 depth cloud for staircase detection.'
+    )
+
     # === 2. Create Node Actions ===
+
+    staircase_cloud_fusion_node = Node(
+        package='staircase_perception',
+        executable='staircase_cloud_fusion_node',
+        name='staircase_cloud_fusion_node',
+        output='screen',
+        emulate_tty=True,
+        parameters=[{
+            'use_sim_time': LaunchConfiguration('simulation'),
+            'target_frame': 'map',
+            'cloud_a_topic': '/corrected_current_pcd',
+            'cloud_b_topic': '/camera0/depth/points',
+            'output_topic': '/staircase/fused_points',
+            'publish_hz': 10.0,
+            'cloud_b_timeout_sec': 0.25,
+            'max_points': 250000,
+        }],
+        condition=IfCondition(LaunchConfiguration('launch_cloud_fusion'))
+    )
 
     # Node for the main staircase detector
     staircase_estimation_robot_node = Node(
@@ -103,11 +128,12 @@ def generate_launch_description():
     ld.add_action(declare_config_file_arg)
     ld.add_action(declare_launch_marker_publisher_arg)
     ld.add_action(declare_simulation_arg)
+    ld.add_action(declare_launch_cloud_fusion_arg)
     
     # Add the group of nodes to the launch description
+    ld.add_action(staircase_cloud_fusion_node)
     ld.add_action(staircase_estimation_robot_node)
     ld.add_action(simple_clutter_segmentation_node)
     ld.add_action(stair_viz_node)
 
     return ld
-
