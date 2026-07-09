@@ -55,6 +55,7 @@ StaircaseStandaloneDetectionNode::StaircaseStandaloneDetectionNode() : Node("sta
     this->declare_parameter<double>("stair_detector.ground_height_buffer", 0.05);
 
     this->declare_parameter<double>("stair_detector.min_stair_width", 0.75);
+    this->declare_parameter<double>("stair_detector.max_stair_width", 3.0);
     this->declare_parameter<double>("stair_detector.min_stair_height", 0.1);
     this->declare_parameter<double>("stair_detector.max_stair_height", 0.25);
     this->declare_parameter<double>("stair_detector.mix_stair_depth", 0.125);
@@ -71,6 +72,7 @@ StaircaseStandaloneDetectionNode::StaircaseStandaloneDetectionNode() : Node("sta
     this->get_parameter("stair_detector.ground_height_buffer", detector_params_.ground_height_buffer);
 
     this->get_parameter<double>("stair_detector.min_stair_width", detector_params_.min_stair_width);
+    this->get_parameter<double>("stair_detector.max_stair_width", detector_params_.max_stair_width);
     this->get_parameter<double>("stair_detector.min_stair_height", detector_params_.min_stair_height);
     this->get_parameter<double>("stair_detector.max_stair_height", detector_params_.max_stair_height);
     this->get_parameter<double>("stair_detector.mix_stair_depth", detector_params_.min_stair_depth);

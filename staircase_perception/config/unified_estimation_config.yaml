@@ -37,6 +37,15 @@ staircase_estimation_robot_node:
     odom_frame_id: "map"
     body_frame_id: "body"
     transform_detections_to_global: false
+    post_filter_enabled: false
+    post_filter_xy_tolerance: 0.05
+    post_filter_min_support_width: 0.15
+    post_filter_max_xy_gap: 0.05
+    post_filter_max_z_step: 0.23
+    post_filter_height_margin: 0.05
+    post_filter_min_high_points: 8
+    post_filter_publish_support_cost_points: false
+    support_cost_points_topic: "/terrain/support_cost_points"
 
     # Point Cloud Parameters
     stair_pointcloud:
@@ -53,11 +62,12 @@ staircase_estimation_robot_node:
 
     # Stair Detector Parameters
     stair_detector:
-      min_stair_count: 3          # Unit: Minimum number of stairs for detection
+      min_stair_count: 1          # Unit: Minimum number of stairs for detection
       stair_slope_min: 0.35       # Unit: Radians
       stair_slope_max: 1.22       # Unit: Radians
 
       min_stair_width: 0.75       # Unit: Meters # Change this to change the minimum stair width that can be detected
+      max_stair_width: 3.0        # Unit: Meters # Reject overlong wall/rail lines as stair steps
 
       min_stair_height: 0.11      # Unit: Meters # Minimum stair rise height to detect
       max_stair_height: 0.3       # Unit: Meters # Maximum stair rise height to detect
@@ -116,12 +126,18 @@ simple_clutter_segmentation_node:
 
       leaf_size: 0.025
       # Cloud Range Cropped for Segmentation
-      min_range_y: -5.0
-      max_range_y:  5.0 # Total Y range
-      min_range_x: -5.0
-      max_range_x: 5.0  # Total X range
+      min_range_y: -7.0
+      max_range_y:  7.0 # Total Y range
+      min_range_x: -7.0
+      max_range_x: 7.0  # Total X range
       min_range_z: -2.5
       max_range_z: 1.5  # Total Z range 
+
+stair_surface_support_cost_node:
+  ros__parameters:
+    input_topic: "/simple_clutter_segmentation_node/segmented_stair_surface"
+    output_topic: "/terrain/support_cost_points"
+    support_intensity: 0.0
 
 staircase_client_node:
   ros__parameters:

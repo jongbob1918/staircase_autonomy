@@ -23,6 +23,7 @@ StairDetector::StairDetector(stair_utility::StaircaseDetectorParams detector_par
     stair_slope_max_ = detector_params.stair_slope_max;
 
     min_stair_width_ = detector_params.min_stair_width;
+    max_stair_width_ = detector_params.max_stair_width;
     
     min_stair_height_ = detector_params.min_stair_height;
     max_stair_height_ = detector_params.max_stair_height;
@@ -320,7 +321,29 @@ void StairDetector::getLinesFromCloud(){
     }
     if(check1 == 0)
         std::cout << "\033[0;33m[Stair Detector]processed cloud is empty: error! \033[0m" << std::endl;
+
+    this->filterLinesByWidth();
     
+}
+
+void StairDetector::filterLinesByWidth(){
+    if(max_stair_width_ <= 0.0){
+        return;
+    }
+
+    auto filter_group = [this](std::vector<std::shared_ptr<std::deque<stair_utility::DetectedLine>>>& line_groups) {
+        for(auto& line_group : line_groups){
+            for(auto& line : *line_group){
+                if(line.line_length > max_stair_width_){
+                    line.skip = true;
+                }
+            }
+        }
+    };
+
+    filter_group(detected_lines_above_);
+    filter_group(detected_lines_ground_);
+    filter_group(detected_lines_below_);
 }
 
 bool StairDetector::searchForAscendingStairs(){

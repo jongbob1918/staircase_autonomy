@@ -61,6 +61,7 @@ class StairDetector
         // Functions
         void SegmentPointCloud();
         void getLinesFromCloud();
+        void filterLinesByWidth();
         bool searchForAscendingStairs();
         bool searchForDescendingStairs();
         
@@ -88,7 +89,7 @@ class StairDetector
 
         int min_stair_count_;
         double stair_slope_min_, stair_slope_max_;
-        double min_stair_width_, min_stair_height_, max_stair_height_;
+        double min_stair_width_, max_stair_width_, min_stair_height_, max_stair_height_;
         double min_stair_depth_, max_stair_depth_, max_stair_curvature_;
 
         bool stair_detected_;

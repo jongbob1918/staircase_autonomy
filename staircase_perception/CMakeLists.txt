@@ -114,6 +114,24 @@ target_link_libraries(simple_clutter_segmentation_node
   Eigen3::Eigen 
 )
 
+# Executable for segmented stair surface to support-cost cloud conversion
+add_executable(stair_surface_support_cost_node "src/ros2/stair_surface_support_cost_node.cpp")
+
+target_include_directories(stair_surface_support_cost_node PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  ${PCL_INCLUDE_DIRS}
+)
+
+ament_target_dependencies(stair_surface_support_cost_node
+  rclcpp
+  sensor_msgs
+  pcl_conversions
+)
+
+target_link_libraries(stair_surface_support_cost_node
+  ${PCL_LIBRARIES}
+)
+
 # Executable for staircase cloud fusion node
 add_executable(staircase_cloud_fusion_node "src/ros2/staircase_cloud_fusion_node.cpp")
 
@@ -195,6 +213,7 @@ install(TARGETS
   staircase_estimation_robot_node
   staircase_client_node
   simple_clutter_segmentation_node
+  stair_surface_support_cost_node
   staircase_cloud_fusion_node
   staircase_standalone_detection_node
   DESTINATION lib/${PROJECT_NAME}

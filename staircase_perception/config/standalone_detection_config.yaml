@@ -29,6 +29,7 @@ staircase_standalone_detection_node:
       stair_slope_max: 1.22       # Unit: Radians 
 
       min_stair_width: 0.75       # Unit: Meters # Change this to change the minimum stair width that can be detected
+      max_stair_width: 3.0        # Unit: Meters # Reject overlong wall/rail lines as stair steps
 
       min_stair_height: 0.11       # Unit: Meters # Change this to change the minimum stair height (rise) that can be detected
       max_stair_height: 0.3      # Unit: Meters # Change this to change the maximum stair height (run) that can be detected

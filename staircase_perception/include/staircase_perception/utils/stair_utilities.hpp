@@ -57,6 +57,7 @@ namespace stair_utility
         double stair_slope_max;
         
         double min_stair_width;
+        double max_stair_width;
         double min_stair_height;
         double max_stair_height;
         double min_stair_depth;

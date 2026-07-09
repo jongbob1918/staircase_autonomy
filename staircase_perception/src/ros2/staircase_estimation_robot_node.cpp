@@ -1,5 +1,9 @@
 #include "staircase_perception/ros2/staircase_estimation_robot_node.hpp"
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
 // Constructor for the ROS 2 Node
 StaircaseEstimationRobotNode::StaircaseEstimationRobotNode() : Node("staircase_estimation_robot_node")
 {
@@ -37,6 +41,16 @@ StaircaseEstimationRobotNode::StaircaseEstimationRobotNode() : Node("staircase_e
     this->declare_parameter<bool>("publish_measurements", false);
     this->declare_parameter<bool>("transform_detections_to_global", true);
     this->declare_parameter<std::string>("robot_topics_prefix", "");
+    this->declare_parameter<bool>("post_filter_enabled", true);
+    this->declare_parameter<double>("post_filter_xy_tolerance", 0.05);
+    this->declare_parameter<double>("post_filter_min_support_width", 0.15);
+    this->declare_parameter<double>("post_filter_max_xy_gap", 0.05);
+    this->declare_parameter<double>("post_filter_max_z_step", 0.23);
+    this->declare_parameter<double>("post_filter_height_margin", 0.05);
+    this->declare_parameter<int>("post_filter_min_high_points", 8);
+    this->declare_parameter<bool>("post_filter_publish_support_cost_points", false);
+    this->declare_parameter<std::string>(
+        "support_cost_points_topic", "/terrain/support_cost_points");
 
     this->get_parameter("ros_rate", ros_rate_);
     this->get_parameter("debug", debug_);
@@ -46,6 +60,24 @@ StaircaseEstimationRobotNode::StaircaseEstimationRobotNode() : Node("staircase_e
     this->get_parameter("publish_measurements", publish_staircase_measurement_);
     this->get_parameter("transform_detections_to_global", transform_detections_to_global_);
     this->get_parameter("robot_topics_prefix", robots_topics_prefix_);
+    this->get_parameter("post_filter_enabled", post_filter_enabled_);
+    this->get_parameter("post_filter_xy_tolerance", post_filter_xy_tolerance_);
+    this->get_parameter("post_filter_min_support_width", post_filter_min_support_width_);
+    this->get_parameter("post_filter_max_xy_gap", post_filter_max_xy_gap_);
+    this->get_parameter("post_filter_max_z_step", post_filter_max_z_step_);
+    this->get_parameter("post_filter_height_margin", post_filter_height_margin_);
+    this->get_parameter("post_filter_min_high_points", post_filter_min_high_points_);
+    this->get_parameter(
+        "post_filter_publish_support_cost_points",
+        post_filter_publish_support_cost_points_);
+    this->get_parameter("support_cost_points_topic", support_cost_points_topic_);
+
+    post_filter_xy_tolerance_ = std::max(0.0, post_filter_xy_tolerance_);
+    post_filter_min_support_width_ = std::max(0.0, post_filter_min_support_width_);
+    post_filter_max_xy_gap_ = std::max(0.0, post_filter_max_xy_gap_);
+    post_filter_max_z_step_ = std::max(0.0, post_filter_max_z_step_);
+    post_filter_height_margin_ = std::max(0.0, post_filter_height_margin_);
+    post_filter_min_high_points_ = std::max(0, post_filter_min_high_points_);
 
     // Point cloud pre-processing params
     this->declare_parameter<double>("stair_pointcloud.leaf_size", 0.025);
@@ -75,6 +107,7 @@ StaircaseEstimationRobotNode::StaircaseEstimationRobotNode() : Node("staircase_e
     this->declare_parameter<double>("stair_detector.ground_height_buffer", 0.05);
 
     this->declare_parameter<double>("stair_detector.min_stair_width", 0.75);
+    this->declare_parameter<double>("stair_detector.max_stair_width", 3.0);
     this->declare_parameter<double>("stair_detector.min_stair_height", 0.1);
     this->declare_parameter<double>("stair_detector.max_stair_height", 0.25);
     this->declare_parameter<double>("stair_detector.min_stair_depth", 0.125);
@@ -91,6 +124,7 @@ StaircaseEstimationRobotNode::StaircaseEstimationRobotNode() : Node("staircase_e
     this->get_parameter("stair_detector.ground_height_buffer", detector_params_.ground_height_buffer);
 
     this->get_parameter<double>("stair_detector.min_stair_width", detector_params_.min_stair_width);
+    this->get_parameter<double>("stair_detector.max_stair_width", detector_params_.max_stair_width);
     this->get_parameter<double>("stair_detector.min_stair_height", detector_params_.min_stair_height);
     this->get_parameter<double>("stair_detector.max_stair_height", detector_params_.max_stair_height);
     this->get_parameter<double>("stair_detector.min_stair_depth", detector_params_.min_stair_depth);
@@ -228,6 +262,10 @@ StaircaseEstimationRobotNode::StaircaseEstimationRobotNode() : Node("staircase_e
     staircase_status_pub_ = this->create_publisher<std_msgs::msg::Bool>(staircase_node_status_topic_, 10);
     
     stairs_pub_ = this->create_publisher<staircase_msgs::msg::StaircaseMsg>(staircase_estimates_topic_, 10);
+    if (post_filter_publish_support_cost_points_) {
+        support_cost_pub_ = this->create_publisher<sensor_msgs::msg::PointCloud2>(
+            support_cost_points_topic_, 10);
+    }
 
     detection_timer_ = this->create_wall_timer(
         std::chrono::duration<double>(1.0 / ros_rate_),
@@ -294,25 +332,53 @@ void StaircaseEstimationRobotNode::PerceiveStaircases()
 
             robot_pos_.vehicle_pos = Eigen::Translation3d(origin.x(), origin.y(), origin.z());
             robot_pos_.vehicle_quat = Eigen::Quaterniond(rotation.w(), rotation.x(), rotation.y(), rotation.z());
-            int st_id;
+            pcl::PointCloud<pcl::PointXYZI> post_filter_cost_cloud;
+            bool post_filter_ran = false;
 
             if(stair_detected_ == stair_utility::StaircaseDetectorResult::StairsDetectedUp || stair_detected_ == stair_utility::StaircaseDetectorResult::StairsDetectedBoth){
-                staircase_up_.robot_pose = robot_pos_;
-                st_id = manager_.addNewDetectedStaircase(staircase_up_, stair_up_estimate_);
-                
-                if(publish_staircase_measurement_){
-                    publishStaircaseMeasurement(staircase_up_, true);
+                const PostFilterResult post_filter =
+                    validateStaircaseCandidate(staircase_up_);
+                post_filter_cost_cloud += post_filter.cost_points;
+                post_filter_ran = true;
+                if (!post_filter.accepted) {
+                    RCLCPP_WARN_THROTTLE(
+                        this->get_logger(), *this->get_clock(), 1000,
+                        "[Staircase Robot Node] rejected ascending candidate by support post-filter: "
+                        "high_points=%d min_support_width=%.3f",
+                        post_filter.high_points, post_filter.min_support_width);
+                } else {
+                    staircase_up_.robot_pose = robot_pos_;
+                    (void)manager_.addNewDetectedStaircase(staircase_up_, stair_up_estimate_);
+
+                    if(publish_staircase_measurement_){
+                        publishStaircaseMeasurement(staircase_up_, true);
+                    }
+                    publishStaircaseEstimate(stair_up_estimate_);
                 }
-                publishStaircaseEstimate(stair_up_estimate_);
             }
             if(stair_detected_ == stair_utility::StaircaseDetectorResult::StairsDetectedDown || stair_detected_ == stair_utility::StaircaseDetectorResult::StairsDetectedBoth){
-                staircase_down_.robot_pose = robot_pos_;
-                st_id = manager_.addNewDetectedStaircase(staircase_down_, stair_down_estimate_);
+                const PostFilterResult post_filter =
+                    validateStaircaseCandidate(staircase_down_);
+                post_filter_cost_cloud += post_filter.cost_points;
+                post_filter_ran = true;
+                if (!post_filter.accepted) {
+                    RCLCPP_WARN_THROTTLE(
+                        this->get_logger(), *this->get_clock(), 1000,
+                        "[Staircase Robot Node] rejected descending candidate by support post-filter: "
+                        "high_points=%d min_support_width=%.3f",
+                        post_filter.high_points, post_filter.min_support_width);
+                } else {
+                    staircase_down_.robot_pose = robot_pos_;
+                    (void)manager_.addNewDetectedStaircase(staircase_down_, stair_down_estimate_);
 
-                if(publish_staircase_measurement_){
-                    publishStaircaseMeasurement(staircase_down_, false);
+                    if(publish_staircase_measurement_){
+                        publishStaircaseMeasurement(staircase_down_, false);
+                    }
+                    publishStaircaseEstimate(stair_down_estimate_);
                 }
-                publishStaircaseEstimate(stair_down_estimate_);
+            }
+            if (post_filter_ran) {
+                publishSupportCostCloud(post_filter_cost_cloud);
             }
 
             auto t4 = std::chrono::high_resolution_clock::now();
@@ -400,6 +466,134 @@ void StaircaseEstimationRobotNode::PointCloudHandler(const sensor_msgs::msg::Poi
         
         new_lasercloud_ = true;
     }
+}
+
+double StaircaseEstimationRobotNode::pointLineDistanceAndProjection(
+    const pcl::PointXYZI& point,
+    const stair_utility::StairStep& step,
+    double& projection)
+{
+    const double ax = step.start_p.x();
+    const double ay = step.start_p.y();
+    const double bx = step.end_p.x();
+    const double by = step.end_p.y();
+    const double dx = bx - ax;
+    const double dy = by - ay;
+    const double len2 = dx * dx + dy * dy;
+    if (len2 <= 1.0e-9) {
+        projection = 0.0;
+        return std::hypot(static_cast<double>(point.x) - ax, static_cast<double>(point.y) - ay);
+    }
+
+    const double len = std::sqrt(len2);
+    double t =
+        ((static_cast<double>(point.x) - ax) * dx + (static_cast<double>(point.y) - ay) * dy) / len2;
+    t = std::max(0.0, std::min(1.0, t));
+    const double closest_x = ax + t * dx;
+    const double closest_y = ay + t * dy;
+    projection = t * len;
+    return std::hypot(
+        static_cast<double>(point.x) - closest_x,
+        static_cast<double>(point.y) - closest_y);
+}
+
+StaircaseEstimationRobotNode::PostFilterResult
+StaircaseEstimationRobotNode::validateStaircaseCandidate(
+    const stair_utility::StaircaseMeasurement& measurement) const
+{
+    PostFilterResult result;
+    result.min_support_width = std::numeric_limits<double>::infinity();
+    if (!post_filter_enabled_ || !lasercloud_local_ || measurement.steps.empty()) {
+        result.min_support_width = 0.0;
+        return result;
+    }
+
+    const double high_z_margin = detector_params_.max_stair_height + post_filter_height_margin_;
+    for (const auto& step : measurement.steps) {
+        const double line_z = 0.5 * (step.start_p.z() + step.end_p.z());
+        const double high_z_threshold = line_z + high_z_margin;
+        int step_high_points = 0;
+        std::vector<double> support_projections;
+        support_projections.reserve(64);
+
+        for (const auto& point : lasercloud_local_->points) {
+            if (!std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z)) {
+                continue;
+            }
+
+            double projection = 0.0;
+            const double distance = pointLineDistanceAndProjection(point, step, projection);
+            if (distance > post_filter_xy_tolerance_) {
+                continue;
+            }
+
+            pcl::PointXYZI cost_point = point;
+            if (static_cast<double>(point.z) > high_z_threshold) {
+                ++step_high_points;
+                cost_point.intensity = 254.0F;
+                result.cost_points.points.push_back(cost_point);
+                continue;
+            }
+
+            if (std::abs(static_cast<double>(point.z) - line_z) <= post_filter_max_z_step_) {
+                support_projections.push_back(projection);
+                cost_point.intensity = 0.0F;
+            } else {
+                cost_point.intensity = 100.0F;
+            }
+            result.cost_points.points.push_back(cost_point);
+        }
+
+        result.high_points += step_high_points;
+        if (post_filter_min_high_points_ > 0 && step_high_points >= post_filter_min_high_points_) {
+            result.accepted = false;
+        }
+
+        double support_width = 0.0;
+        if (!support_projections.empty()) {
+            std::sort(support_projections.begin(), support_projections.end());
+            double run_start = support_projections.front();
+            double prev = support_projections.front();
+            double best = 0.0;
+            for (std::size_t i = 1; i < support_projections.size(); ++i) {
+                const double current = support_projections[i];
+                if (post_filter_max_xy_gap_ > 0.0 && current - prev > post_filter_max_xy_gap_) {
+                    best = std::max(best, prev - run_start);
+                    run_start = current;
+                }
+                prev = current;
+            }
+            best = std::max(best, prev - run_start);
+            support_width = best;
+        }
+
+        result.min_support_width = std::min(result.min_support_width, support_width);
+        if (support_width < post_filter_min_support_width_) {
+            result.accepted = false;
+        }
+    }
+
+    if (!std::isfinite(result.min_support_width)) {
+        result.min_support_width = 0.0;
+    }
+    result.cost_points.width = static_cast<uint32_t>(result.cost_points.points.size());
+    result.cost_points.height = 1;
+    result.cost_points.is_dense = false;
+    return result;
+}
+
+void StaircaseEstimationRobotNode::publishSupportCostCloud(
+    const pcl::PointCloud<pcl::PointXYZI>& cloud)
+{
+    if (!support_cost_pub_) {
+        return;
+    }
+
+    sensor_msgs::msg::PointCloud2 msg;
+    pcl::toROSMsg(cloud, msg);
+    msg.header.stamp = this->now();
+    msg.header.frame_id = body_frame_id_;
+    support_cost_pub_->publish(msg);
 }
 
 void StaircaseEstimationRobotNode::OdometryHandler(const nav_msgs::msg::Odometry::SharedPtr msg)

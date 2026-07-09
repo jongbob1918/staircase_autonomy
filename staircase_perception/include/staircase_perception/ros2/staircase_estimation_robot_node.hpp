@@ -70,6 +70,7 @@ class StaircaseEstimationRobotNode : public rclcpp::Node
         rclcpp::Publisher<staircase_msgs::msg::StaircaseMeasurement>::SharedPtr measurement_pub_;
         rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr process_cl_pub1_; 
         rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr process_cl_pub2_; 
+        rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr support_cost_pub_;
         rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr line_marker_pub_;
 
 
@@ -83,6 +84,7 @@ class StaircaseEstimationRobotNode : public rclcpp::Node
         void publishStaircaseMeasurement(const stair_utility::StaircaseMeasurement& measurement, bool ascending);
         void publishStaircaseEstimate(const stair_utility::StaircaseEstimate& estimate);
         void publishLineMarkers();
+        void publishSupportCostCloud(const pcl::PointCloud<pcl::PointXYZI>& cloud);
 
         // Callback methods
         void HandleEnable(const std_msgs::msg::Bool::SharedPtr msg);
@@ -97,6 +99,19 @@ class StaircaseEstimationRobotNode : public rclcpp::Node
             C.y = (A.y + B.y) / 2;
             C.z = (A.z + B.z) / 2;
         }
+        struct PostFilterResult
+        {
+            bool accepted{true};
+            int high_points{0};
+            double min_support_width{0.0};
+            pcl::PointCloud<pcl::PointXYZI> cost_points;
+        };
+        PostFilterResult validateStaircaseCandidate(
+            const stair_utility::StaircaseMeasurement& measurement) const;
+        static double pointLineDistanceAndProjection(
+            const pcl::PointXYZI& point,
+            const stair_utility::StairStep& step,
+            double& projection);
 
         // Member Variables
         // Topic Names
@@ -109,6 +124,15 @@ class StaircaseEstimationRobotNode : public rclcpp::Node
         double ros_rate_; // This is used to set the timer frequency
         bool debug_, enable_stair_detection_, publish_staircase_measurement_, transform_detections_to_global_, simulation_;
         std::string robots_topics_prefix_;
+        bool post_filter_enabled_;
+        double post_filter_xy_tolerance_;
+        double post_filter_min_support_width_;
+        double post_filter_max_xy_gap_;
+        double post_filter_max_z_step_;
+        double post_filter_height_margin_;
+        int post_filter_min_high_points_;
+        bool post_filter_publish_support_cost_points_;
+        std::string support_cost_points_topic_;
         
         rclcpp::Time last_heartbeat_publish_time_;
         std_msgs::msg::Bool staircase_heartbeat_msg_;

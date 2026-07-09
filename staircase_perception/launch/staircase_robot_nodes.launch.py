@@ -102,6 +102,20 @@ def generate_launch_description():
             },
         ]
     )
+
+    stair_surface_support_cost_node = Node(
+        package='staircase_perception',
+        executable='stair_surface_support_cost_node',
+        name='stair_surface_support_cost_node',
+        output='screen',
+        emulate_tty=True,
+        parameters=[
+            LaunchConfiguration('config_file'),
+            {
+                'use_sim_time': LaunchConfiguration('simulation'),
+            },
+        ]
+    )
     
     # Conditional node for the marker publisher.
     # This node will only be launched if the 'launch_marker_publisher' argument is set to 'true'.
@@ -134,6 +148,7 @@ def generate_launch_description():
     ld.add_action(staircase_cloud_fusion_node)
     ld.add_action(staircase_estimation_robot_node)
     ld.add_action(simple_clutter_segmentation_node)
+    ld.add_action(stair_surface_support_cost_node)
     ld.add_action(stair_viz_node)
 
     return ld
